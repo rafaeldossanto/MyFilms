@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { defaultServices, freeFilms, sampleFilms, services } from "../lib/films";
 import type { Film, Service } from "../lib/films";
 import { searchFilmTitles } from "../lib/title-search";
@@ -15,6 +16,12 @@ const views: { id: View; name: string }[] = [
   { id: "all", name: "Todos os filmes" },
   { id: "subscription", name: "Por assinatura" },
   { id: "free", name: "Grátis no app" },
+];
+
+const navigation: { id: View; name: string }[] = [
+  { id: "all", name: "Explorar" },
+  { id: "free", name: "Grátis" },
+  { id: "subscription", name: "Minhas assinaturas" },
 ];
 
 const preferenceKey = "my-my-films.services";
@@ -275,47 +282,68 @@ export default function Home() {
   })).filter((film) => film.offers.length > 0), keyword);
   const openFilms = searchFilmTitles(freeFilms, keyword);
   const featured = freeFilms[0];
+  const chosen = options.filter((service) => selected.includes(service.id));
 
   return (
     <>
       <a href="#catalogo" className="skip-link">Ir para o catálogo</a>
       <div className="shell">
         <header className="site-header">
-          <div role="search" className="search">
-            <Icon name="search" />
-            <input ref={search} type="search" value={query}
-              onChange={(event) => { setQuery(event.target.value); setMoreError(false); }}
-              maxLength={120} placeholder="Buscar um filme" aria-label="Buscar um filme"
-              aria-controls="catalogo" autoComplete="off" spellCheck={false} />
-            {query && (
-              <button type="button" className="search-clear" aria-label="Limpar busca"
-                onClick={() => { setQuery(""); setMoreError(false); search.current?.focus(); }}><Icon name="close" /></button>
-            )}
-          </div>
-          <button type="button" className="settings-button" onClick={() => setSettingsOpen(true)}>
-            <Icon name="sliders" />Minhas assinaturas
-          </button>
+          <Link className="brand" href="/">
+            <span className="brand-mark" aria-hidden="true"><Icon name="play" /></span>
+            myFilms
+          </Link>
+          <nav className="site-nav" aria-label="Principal">
+            {navigation.map(({ id, name }) => (
+              <a key={id} href="#catalogo" aria-current={view === id ? "true" : undefined} onClick={() => changeView(id)}>{name}</a>
+            ))}
+          </nav>
+          <span className="region"><span className="sr-only">Catálogo do </span>Brasil</span>
         </header>
 
         <main>
-          {keyword && <h1 className="sr-only">Busca de filmes</h1>}
-          {!keyword && (
-            <section className="hero" aria-labelledby="hero-title">
-              <img className="hero-image" src="/cinema.webp" alt="" fetchPriority="high" />
-              <div className="hero-content">
-                <h1 className="heading-1" id="hero-title">O que vamos<br />assistir?</h1>
-                <a className="button button-primary" href="#catalogo">Explorar catálogo</a>
-              </div>
-              {featured && (
-                <button className="featured-button" type="button" onClick={() => play(featured)}>
-                  <Icon name="play" />
-                  <span><strong>{featured.title}</strong><small>Grátis no app</small></span>
-                </button>
-              )}
-            </section>
-          )}
+          <section className="hero" aria-labelledby="hero-title">
+            <img className="hero-image" src="/cinema.webp" alt="" fetchPriority="high" />
+            <div className="hero-content">
+              <h1 className="heading-1" id="hero-title">O que vamos<br />assistir?</h1>
+              <a className="button button-primary" href="#catalogo">Explorar catálogo</a>
+            </div>
+            {featured && (
+              <button className="featured-button" type="button" onClick={() => play(featured)}>
+                <Icon name="play" />
+                <span><strong>{featured.title}</strong><small>Grátis no app</small></span>
+              </button>
+            )}
+          </section>
 
           <section className="catalog" id="catalogo" tabIndex={-1} aria-label="Catálogo de filmes">
+            <section className="subscriptions" aria-labelledby="subscriptions-heading">
+              <h2 id="subscriptions-heading">Minhas assinaturas</h2>
+              <button type="button" className="button button-secondary" onClick={() => setSettingsOpen(true)}>
+                <Icon name="sliders" />Editar serviços
+              </button>
+              {chosen.length ? (
+                <ul className="service-chips">
+                  {chosen.map((service) => (
+                    <li className="service-chip" key={service.id}>
+                      {service.mark && <span className="service-mark" style={{ color: service.color }} aria-hidden="true">{service.mark}</span>}
+                      {service.name}
+                    </li>
+                  ))}
+                </ul>
+              ) : <p className="muted">Nenhum serviço escolhido.</p>}
+            </section>
+            <div role="search" className="search">
+              <Icon name="search" />
+              <input ref={search} type="search" value={query}
+                onChange={(event) => { setQuery(event.target.value); setMoreError(false); }}
+                maxLength={120} placeholder="Buscar um filme" aria-label="Buscar um filme"
+                autoComplete="off" spellCheck={false} />
+              {query && (
+                <button type="button" className="search-clear" aria-label="Limpar busca"
+                  onClick={() => { setQuery(""); setMoreError(false); search.current?.focus(); }}><Icon name="close" /></button>
+              )}
+            </div>
             <div className="tabs" role="group" aria-label="Tipo de catálogo">
               {views.map(({ id, name }) => (
                 <button key={id} type="button" aria-pressed={view === id} onClick={() => changeView(id)}>{name}</button>
