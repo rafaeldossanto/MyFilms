@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { defaultServices, freeFilms, sampleFilms, services } from "../lib/films";
 import type { Film, Service } from "../lib/films";
@@ -18,7 +18,56 @@ const views: { id: View; name: string }[] = [
 ];
 
 const preferenceKey = "my-my-films.services";
+const preferenceEvent = "my-my-films:services";
 const loadingCards = 5;
+
+// Holds the choice for this visit when browser storage rejects writes.
+let memoryPreference: string | undefined;
+
+function readPreference() {
+  if (memoryPreference !== undefined) return memoryPreference;
+  try {
+    return localStorage.getItem(preferenceKey);
+  } catch {
+    // Browser storage can be unavailable in some browsing modes.
+    return null;
+  }
+}
+
+function writePreference(ids: string[]) {
+  const value = JSON.stringify(ids);
+  try {
+    localStorage.setItem(preferenceKey, value);
+    memoryPreference = undefined;
+  } catch {
+    memoryPreference = value;
+  }
+  window.dispatchEvent(new Event(preferenceEvent));
+}
+
+function subscribePreference(onChange: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === preferenceKey || event.key === null) onChange();
+  };
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(preferenceEvent, onChange);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    window.removeEventListener(preferenceEvent, onChange);
+  };
+}
+
+function parsePreference(raw: string | null) {
+  try {
+    const saved: unknown = JSON.parse(raw ?? "null");
+    if (Array.isArray(saved)) {
+      return [...new Set(saved.filter((id): id is string => typeof id === "string" && /^[a-z0-9_-]{1,32}$/.test(id)))];
+    }
+  } catch {
+    // A corrupted preference falls back to the default services.
+  }
+  return defaultServices;
+}
 
 function Icon({ name }: { name: "search" | "sliders" | "play" | "close" }) {
   return (
@@ -109,11 +158,13 @@ function mergeFilms(existing: Film[], added: Film[]) {
 export default function Home() {
   const [view, setView] = useState<View>("all");
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState(defaultServices);
+  // The server cannot see the visitor's saved services, so the stored value stays undefined until hydration.
+  const stored = useSyncExternalStore<string | null | undefined>(subscribePreference, readPreference, () => undefined);
+  const ready = stored !== undefined;
+  const selected = useMemo(() => parsePreference(stored ?? null), [stored]);
   const [options, setOptions] = useState(services);
   const [result, setResult] = useState<RequestResult>();
   const [index, setIndex] = useState<LocalIndex>();
-  const [ready, setReady] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [active, setActive] = useState<Film>();
   const [moreLoading, setMoreLoading] = useState(false);
@@ -131,32 +182,18 @@ export default function Home() {
   const loading = ready && showSubscriptions && Boolean(selectedIds) && !current;
 
   useEffect(() => {
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem(preferenceKey) ?? "null");
-      if (Array.isArray(saved)) {
-        setSelected([...new Set(saved.filter((id): id is string => typeof id === "string" && /^[a-z0-9_-]{1,32}$/.test(id)))]);
-      }
-    } catch {
-      // Browser storage can be unavailable in some browsing modes.
-    }
-    setReady(true);
     const controller = new AbortController();
     fetch("/api/catalog/services", { signal: controller.signal })
       .then((response) => response.ok ? response.json() : [])
-      .then((items: Service[]) => {
-        const available = new Map(services.map((service) => [service.id, service]));
+      .then((items: unknown) => {
         if (!Array.isArray(items)) return;
-        for (const item of items) available.set(item.id, { ...available.get(item.id), ...item });
+        const available = new Map(services.map((service) => [service.id, service]));
+        for (const item of items as Service[]) available.set(item.id, { ...available.get(item.id), ...item });
         setOptions([...available.values()]);
       })
       .catch(() => {});
     return () => controller.abort();
   }, []);
-
-  useEffect(() => {
-    if (!ready) return;
-    try { localStorage.setItem(preferenceKey, JSON.stringify(selected)); } catch {}
-  }, [ready, selected]);
 
   useEffect(() => {
     if (!ready || !showSubscriptions || !selectedIds) return;
@@ -192,7 +229,7 @@ export default function Home() {
 
   function toggleService(id: string) {
     setMoreError(false);
-    setSelected((previous) => previous.includes(id) ? previous.filter((value) => value !== id) : [...previous, id]);
+    writePreference(selected.includes(id) ? selected.filter((value) => value !== id) : [...selected, id]);
   }
 
   function play(film: Film) {
